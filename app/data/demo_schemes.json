@@ -1,0 +1,48 @@
+
+[
+  {
+    "scheme_id": "DEMO-FARM-001",
+    "name": "Demo Farmer Support Scheme A",
+    "state": "Rajasthan",
+    "occupation": ["farmer"],
+    "age_min": 18,
+    "age_max": 60,
+    "income_max_inr": 300000,
+    "land_max_acres": 5,
+    "documents": [
+      "Identity proof (type to be confirmed)",
+      "Landholding record (if applicable)",
+      "Bank account proof (only if required by the official scheme)"
+    ],
+    "source_type": "synthetic_demo",
+    "source_name": "Synthetic demo fixture — NOT an official scheme",
+    "source_url": "",
+    "source_checked_on": "not applicable",
+    "verification_status": "not_applicable",
+    "department": null,
+    "evidence_note": "Artificially created test record. Eligibility rules and documents are illustrative, not government requirements.",
+    "is_demo": true
+  },
+  {
+    "scheme_id": "DEMO-FARM-002",
+    "name": "Demo Agricultural Information Programme B",
+    "state": "Rajasthan",
+    "occupation": ["farmer", "agricultural_worker"],
+    "age_min": 18,
+    "age_max": 100,
+    "income_max_inr": null,
+    "land_max_acres": null,
+    "documents": [
+      "Basic profile details",
+      "Occupation evidence (if required by the actual programme)"
+    ],
+    "source_type": "synthetic_demo",
+    "source_name": "Synthetic demo fixture — NOT an official scheme",
+    "source_url": "",
+    "source_checked_on": "not applicable",
+    "verification_status": "not_applicable",
+    "department": null,
+    "evidence_note": "Artificially created test record. No real government programme is represented.",
+    "is_demo": true
+  }
+]

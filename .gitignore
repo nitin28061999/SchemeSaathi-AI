@@ -1,0 +1,24 @@
+
+# Python environments
+.venv/
+.venv-1/
+
+# Python cache
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Secrets and environment variables
+.env
+.env.*
+!.env.example
+
+# Streamlit
+.streamlit/
+
+# IDE
+.vscode/
+
+# Operating system
+.DS_Store
+Thumbs.db

@@ -1,122 +1,27 @@
 
 import json
-from datetime import date
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+
+from pydantic import ValidationError
 
 from app.agents.state import SchemeState
 from app.core.config import settings
-
-VALID_SOURCE_TYPES = {"synthetic_demo", "official"}
-VALID_VERIFICATION_STATUSES = {
-    "not_applicable",
-    "unverified",
-    "verified",
-}
+from app.schemas.scheme import SchemeRecord
 
 
 def validate_scheme_record(scheme: dict[str, Any]) -> None:
-    """Validate scheme structure and source metadata."""
-
-    required_fields = [
-        "scheme_id",
-        "name",
-        "state",
-        "occupation",
-        "documents",
-        "source_type",
-        "source_name",
-        "source_url",
-        "source_checked_on",
-        "verification_status",
-        "evidence_note",
-        "is_demo",
-    ]
-
-    missing = [
-        field for field in required_fields
-        if field not in scheme
-    ]
-
-    if missing:
+    """Validate a scheme record using the central Pydantic model."""
+    try:
+        SchemeRecord.model_validate(scheme)
+    except ValidationError as exc:
         raise ValueError(
-            f"Scheme {scheme.get('scheme_id', 'UNKNOWN')} "
-            f"is missing fields: {missing}"
-        )
-
-    if not isinstance(scheme["occupation"], list):
-        raise TypeError("Scheme occupation must be a list.")
-
-    if not isinstance(scheme["documents"], list):
-        raise TypeError("Scheme documents must be a list.")
-
-    source_type = scheme["source_type"]
-    verification = scheme["verification_status"]
-
-    if source_type not in VALID_SOURCE_TYPES:
-        raise ValueError(f"Invalid source_type: {source_type}")
-
-    if verification not in VALID_VERIFICATION_STATUSES:
-        raise ValueError(
-            f"Invalid verification_status: {verification}"
-        )
-
-    if source_type == "synthetic_demo":
-        if scheme["is_demo"] is not True:
-            raise ValueError(
-                "Synthetic records must have is_demo=true."
-            )
-
-        if verification != "not_applicable":
-            raise ValueError(
-                "Synthetic records must use "
-                "verification_status='not_applicable'."
-            )
-
-    elif source_type == "official":
-        if scheme["is_demo"] is not False:
-            raise ValueError(
-                "Official records must have is_demo=false."
-            )
-
-        if verification == "not_applicable":
-            raise ValueError(
-                "Official records cannot use "
-                "verification_status='not_applicable'."
-            )
-
-        if verification == "verified":
-            url = scheme.get("source_url", "")
-            parsed_url = urlparse(url)
-
-            if parsed_url.scheme != "https" or not parsed_url.netloc:
-                raise ValueError(
-                    "Verified official records require an HTTPS source URL."
-                )
-
-            if not scheme.get("department"):
-                raise ValueError(
-                    "Verified official records require a department."
-                )
-
-            if not scheme.get("evidence_note"):
-                raise ValueError(
-                    "Verified official records require an evidence note."
-                )
-
-            checked_on = scheme.get("source_checked_on", "")
-
-            try:
-                date.fromisoformat(checked_on)
-            except (TypeError, ValueError):
-                raise ValueError(
-                    "Verified records require source_checked_on "
-                    "in YYYY-MM-DD format."
-                )
-
+            f"Invalid scheme record: {exc}"
+        ) from exc
 
 def load_schemes() -> list[dict[str, Any]]:
+    """Load and validate all scheme records."""
+
     configured_path = Path(settings.scheme_data_path)
 
     if not configured_path.is_absolute():
@@ -135,6 +40,8 @@ def load_schemes() -> list[dict[str, Any]]:
     if not isinstance(data, list):
         raise TypeError("Scheme data must contain a JSON list.")
 
+    validated_records = []
+
     for index, scheme in enumerate(data):
         if not isinstance(scheme, dict):
             raise TypeError(
@@ -142,16 +49,37 @@ def load_schemes() -> list[dict[str, Any]]:
             )
 
         try:
-            validate_scheme_record(scheme)
-        except ValueError as exc:
+            validated = SchemeRecord.model_validate(scheme)
+            validated_records.append(validated.model_dump())
+        except ValidationError as exc:
             raise ValueError(
                 f"Invalid scheme record at index {index}: {exc}"
             ) from exc
 
-    return data
+    return validated_records
 
+def is_discoverable_record(scheme: dict[str, Any]) -> bool:
+    """Apply the citizen-facing discovery policy.
+
+    Synthetic records are allowed for clearly labelled demos.
+    Official records must have a verified status in their metadata.
+    This does not independently authenticate the source.
+    """
+
+    if scheme.get("source_type") == "synthetic_demo":
+        return scheme.get("is_demo") is True
+
+    if scheme.get("source_type") == "official":
+        return (
+            scheme.get("is_demo") is False
+            and scheme.get("verification_status") == "verified"
+        )
+
+    return False
 
 def discovery_agent(state: SchemeState) -> SchemeState:
+    """Discover matching records that pass the discovery policy."""
+
     profile = state.get("profile", {})
 
     state_name = str(
@@ -163,10 +91,17 @@ def discovery_agent(state: SchemeState) -> SchemeState:
     ).strip().casefold()
 
     schemes = load_schemes()
+
     found = []
+    excluded_unverified = 0
 
     if state_name and occupation:
         for scheme in schemes:
+            if not is_discoverable_record(scheme):
+                if scheme.get("source_type") == "official":
+                    excluded_unverified += 1
+                continue
+
             scheme_state = str(
                 scheme.get("state") or ""
             ).strip().casefold()
@@ -183,8 +118,9 @@ def discovery_agent(state: SchemeState) -> SchemeState:
                 found.append(scheme)
 
     trace = state.get("trace", []) + [
-        f"Discovery Agent: retrieved {len(found)} matching records "  # noqa: ISC004
-        "after validating source metadata."
+        f"Discovery Agent: retrieved {len(found)} matching records; "  # noqa: ISC004
+        f"excluded {excluded_unverified} unverified or "
+        "non-discoverable official records."
     ]
 
     return {

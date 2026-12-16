@@ -55,6 +55,7 @@ def assist(profile: CitizenProfile):
         ),
         potential_matches=matches,
         document_checklist=result.get("document_checklist", []),
+        document_details=result.get("document_details", []),
         next_steps=result.get("next_steps", []),
         safety_notice=(
             "DEMO ONLY: The included scheme records are synthetic fixtures. "

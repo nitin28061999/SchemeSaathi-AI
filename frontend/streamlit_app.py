@@ -27,18 +27,15 @@ st.markdown(
 
 def optional_int(value):
     value = value.strip()
-    if not value:
-        return None
-    return int(value)
+    return int(value) if value else None
 
 
 def optional_float(value):
     value = value.strip()
-    if not value:
-        return None
-    return float(value)
+    return float(value) if value else None
 
 
+# sourcery skip: remove-unused-enumerate
 with st.form("citizen_profile"):
     st.subheader("1. Citizen profile")
 
@@ -170,38 +167,155 @@ if submitted:
 
                 matches = data["potential_matches"]
 
+
                 if matches:
-                    st.subheader(
-                        "Potential matches — synthetic demo records"
-                    )
+                    st.subheader("Potential scheme matches")
 
                     for match in matches:
                         with st.expander(
-                            f'{match["scheme_name"]} — '
-                            f'{match["assessment"]}',
-                            expanded=True
-                        ):
-                            st.write(match["disclaimer"])
-                            st.markdown("**Criteria checks**")
-                            st.json(match["checks"])
+                                                    f'{match["scheme_name"]} — '
+                                                    f'{match["assessment"]}',
+                                                    expanded=True
+                                                ):
+                            # Record provenance
+                            st.markdown("**Record provenance**")
 
-                            if match["unknown_criteria"]:
+                            record_label = match.get(
+                                "record_label",
+                                "Record provenance not available."
+                            )
+                            source = match.get("source", {})
+                            source_type = source.get(
+                                "source_type", "unknown"
+                            )
+                            verification_status = source.get(
+                                "verification_status", "unverified"
+                            )
+
+                            if (
+                                source_type == "synthetic_demo"
+                                or source_type != "official"
+                                or verification_status != "verified"
+                            ):
+                                st.warning(record_label)
+                            else:
+                                st.info(record_label)
+                            st.write(
+                                "Source name:",
+                                source.get("name", "Not available")
+                            )
+                            st.write(
+                                "Source URL:",
+                                source.get("url") or "Not available"
+                            )
+                            st.write(
+                                "Last checked:",
+                                source.get("checked_on", "Not available")
+                            )
+                            st.write(
+                                "Verification status:",
+                                verification_status
+                            )
+                            st.write(
+                                "Verification method:",
+                                source.get(
+                                    "verification_method",
+                                    "not_verified"
+                                )
+                            )
+
+                            evidence = source.get(
+                                "verification_evidence"
+                            )
+                            st.write(
+                                "Verification evidence:",
+                                evidence or "No verification evidence recorded."
+                            )
+
+                            # Eligibility assessment
+                            st.divider()
+                            st.markdown("**Eligibility criteria checks**")
+                            st.write(match["disclaimer"])
+
+                            checks = match.get("checks", [])
+
+                            if checks:
+                                for check in checks:
+                                    criterion = check.get(
+                                        "criterion", "Criterion"
+                                    )
+                                    result = check.get("result")
+                                    profile_value = check.get(
+                                        "profile_value"
+                                    )
+                                    rule = check.get("rule", {})
+                                    unit = check.get("unit", "")
+
+                                    if result is True:
+                                        status_label = "Passed"
+                                    elif result is False:
+                                        status_label = "Not met"
+                                    else:
+                                        status_label = "Unknown"
+
+                                    st.markdown(
+                                        f"**{criterion} — {status_label}**"
+                                    )
+                                    st.write(
+                                        f"Your value: {profile_value} {unit}"
+                                    )
+
+                                    minimum = rule.get("minimum")
+                                    maximum = rule.get("maximum")
+
+                                    if (
+                                        minimum is not None
+                                        and maximum is not None
+                                    ):
+                                        st.caption(
+                                            f"Configured range: "
+                                            f"{minimum}–{maximum} {unit}"
+                                        )
+                                    elif minimum is not None:
+                                        st.caption(
+                                            f"Configured minimum: "
+                                            f"{minimum} {unit}"
+                                        )
+                                    elif maximum is not None:
+                                        st.caption(
+                                            f"Configured maximum: "
+                                            f"{maximum} {unit}"
+                                        )
+                            else:
+                                st.info(
+                                    "No criteria checks are available."
+                                )
+
+                            if match.get("unknown_criteria"):
                                 st.write(
                                     "Unknown criteria:",
                                     match["unknown_criteria"]
                                 )
 
-                            st.write("Source:", match["source"])
 
-                if data["document_checklist"]:
-                    st.subheader("Preliminary document checklist")
-                    for index, item in enumerate(
-                        data["document_checklist"]
-                    ):
-                        st.checkbox(
-                            item,
-                            key=f'{data["case_id"]}-doc-{index}'
-                        )
+                document_details = data.get("document_details", [])
+                if document_details:
+                    st.subheader("4. Preliminary document information")
+                    st.warning(
+                        "These entries are illustrative demo information. "
+                        "They are not confirmed government document requirements. "
+                        "Do not arrange or submit documents based only on this list."
+                    )
+                    for index, document in enumerate(document_details):
+                        with st.container(border=True):
+                            st.markdown(f"**{document['name']}**")
+                            status = document.get(
+                                "requirement_status", "unverified"
+                            )
+                            if status == "unverified":
+                                st.warning("Status: Unverified")
+                            elif status == "required":
+                                st.success("Status: Required — verify the source")
 
                 if data["next_steps"]:
                     st.subheader("Next steps")

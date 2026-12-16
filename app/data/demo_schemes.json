@@ -10,9 +10,27 @@
     "income_max_inr": 300000,
     "land_max_acres": 5,
     "documents": [
-      "Identity proof (type to be confirmed)",
-      "Landholding record (if applicable)",
-      "Bank account proof (only if required by the official scheme)"
+      {
+        "name": "Identity proof (type to be confirmed)",
+        "requirement_status": "unverified",
+        "condition": null,
+        "source_url": null,
+        "evidence_note": "Illustrative demo item only. No official document requirement has been verified."
+      },
+      {
+        "name": "Landholding record",
+        "requirement_status": "unverified",
+        "condition": "Applicability and acceptable evidence must be confirmed from an official scheme source.",
+        "source_url": null,
+        "evidence_note": "Illustrative demo item only. Not a confirmed government requirement."
+      },
+      {
+        "name": "Bank account proof",
+        "requirement_status": "unverified",
+        "condition": "Only if required by the actual scheme and confirmed by its official instructions.",
+        "source_url": null,
+        "evidence_note": "Illustrative demo item only. Do not treat as mandatory."
+      }
     ],
     "source_type": "synthetic_demo",
     "source_name": "Synthetic demo fixture — NOT an official scheme",
@@ -33,8 +51,20 @@
     "income_max_inr": null,
     "land_max_acres": null,
     "documents": [
-      "Basic profile details",
-      "Occupation evidence (if required by the actual programme)"
+      {
+        "name": "Basic profile details",
+        "requirement_status": "unverified",
+        "condition": null,
+        "source_url": null,
+        "evidence_note": "Illustrative demo item only. Not a verified document requirement."
+      },
+      {
+        "name": "Occupation evidence",
+        "requirement_status": "unverified",
+        "condition": "Only if required by the actual programme and confirmed by an official source.",
+        "source_url": null,
+        "evidence_note": "Illustrative demo item only. No official requirement has been verified."
+      }
     ],
     "source_type": "synthetic_demo",
     "source_name": "Synthetic demo fixture — NOT an official scheme",

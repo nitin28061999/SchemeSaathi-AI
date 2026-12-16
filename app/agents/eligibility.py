@@ -14,15 +14,17 @@ def evaluate_range(
     if minimum is None and maximum is None:
         return None
 
+    rule = {
+        "minimum": minimum,
+        "maximum": maximum,
+    }
+
     if profile_value is None:
         return {
             "criterion": criterion,
             "result": None,
             "profile_value": None,
-            "rule": {
-                "minimum": minimum,
-                "maximum": maximum,
-            },
+            "rule": rule,
             "unit": unit,
         }
 
@@ -38,12 +40,27 @@ def evaluate_range(
         "criterion": criterion,
         "result": passed,
         "profile_value": profile_value,
-        "rule": {
-            "minimum": minimum,
-            "maximum": maximum,
-        },
+        "rule": rule,
         "unit": unit,
     }
+
+
+def get_record_label(scheme: dict) -> str:
+    """Describe the record's provenance without overstating verification."""
+
+    if scheme.get("source_type") == "synthetic_demo":
+        return "Synthetic demo record — not a real government scheme."
+
+    if scheme.get("verification_status") == "verified":
+        return (
+            "Official record with verification metadata recorded. "
+            "Confirm the source and current scheme rules."
+        )
+
+    return (
+        "Official-source record marked unverified. "
+        "Do not rely on it for an eligibility decision."
+    )
 
 
 def eligibility_agent(state: SchemeState) -> SchemeState:
@@ -87,7 +104,6 @@ def eligibility_agent(state: SchemeState) -> SchemeState:
                 unit=criterion["unit"],
             )
 
-            # Ignore criteria that the scheme does not define.
             if result is None:
                 continue
 
@@ -110,14 +126,20 @@ def eligibility_agent(state: SchemeState) -> SchemeState:
         elif unknown:
             assessment = "insufficient_information"
             explanation = (
-                "More information is required to assess all configured criteria."
+                "More information is required to assess all "
+                "configured criteria."
             )
         else:
             assessment = "potentially_eligible"
             explanation = (
-                "All configured criteria passed. This is not an official "
-                "eligibility confirmation."
+                "All configured criteria passed. This is not an "
+                "official eligibility confirmation."
             )
+
+        source_type = scheme.get("source_type", "unknown")
+        verification_status = scheme.get(
+            "verification_status", "unverified"
+        )
 
         matches.append({
             "scheme_id": scheme["scheme_id"],
@@ -127,24 +149,36 @@ def eligibility_agent(state: SchemeState) -> SchemeState:
             "checks": checks,
             "failed_criteria": failed,
             "unknown_criteria": unknown,
+            "record_label": get_record_label(scheme),
             "source": {
                 "name": scheme.get(
                     "source_name", "Source not provided"
                 ),
                 "url": scheme.get("source_url", ""),
                 "checked_on": scheme.get("source_checked_on", ""),
-                "is_demo": scheme.get("is_demo", True),
+                "source_type": source_type,
+                "verification_status": verification_status,
+                "verification_method": scheme.get(
+                    "verification_method", "not_verified"
+                ),
+                "verification_evidence": scheme.get(
+                    "verification_evidence"
+                ),
+                "is_demo": scheme.get("is_demo", False),
             },
             "disclaimer": (
-                "This is a preliminary rule-based assessment, "
-                "not an official eligibility decision. Verify all "
-                "criteria against the relevant official source."
+                "This is a preliminary rule-based assessment based "
+                "on the record currently available. It is not an "
+                "official eligibility decision. Confirm scheme "
+                "existence, current rules and documents with the "
+                "relevant government department."
             ),
         })
 
     trace = state.get("trace", []) + [
-        "Eligibility Agent: evaluated configured numeric criteria; "  # noqa: ISC004
-        "missing information was not assumed."
+        "Eligibility Agent: evaluated configured numeric criteria "  # noqa: ISC004
+        "without assuming missing information, and attached record "
+        "provenance and verification metadata."
     ]
 
     return {

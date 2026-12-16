@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.schemas.requests import CitizenProfile
 from app.schemas.responses import AssistResponse
-from app.services.workflow import run_assistance
+from app.services.graph import run_assistance
 
 router = APIRouter()
 
@@ -30,7 +30,7 @@ def assist(profile: CitizenProfile):
     try:
         result = run_assistance(profile.model_dump(), case_id)
 
-    except Exception:
+    except Exception:  # noqa: BLE001 - boundary handling must not leak workflow failures
         # Do not log citizen profile data, exception messages,
         # credentials, or other potentially sensitive information.
         logger.error(

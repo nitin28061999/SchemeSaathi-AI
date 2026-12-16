@@ -182,3 +182,59 @@ def test_assist_rejects_age_above_120():
     response = client.post("/api/v1/assist", json=payload)
 
     assert response.status_code == 422
+
+def test_assist_returns_safe_error_when_workflow_fails(monkeypatch):
+    def failing_workflow(profile, case_id):
+        raise RuntimeError("Internal database credentials leaked")
+
+    monkeypatch.setattr(
+        routes,
+        "run_assistance",
+        failing_workflow
+    )
+
+    response = client.post(
+        "/api/v1/assist",
+        json=complete_profile()
+    )
+
+    assert response.status_code == 500
+
+    data = response.json()
+
+    assert data["detail"] == (
+        "Unable to process your request at this time."
+    )
+
+    assert "credentials" not in response.text.lower()
+    assert "database" not in response.text.lower()
+
+def test_assist_logs_safe_case_reference_without_sensitive_details(
+    monkeypatch,
+    caplog
+):
+    def failing_workflow(profile, case_id):
+        raise RuntimeError("SECRET_DATABASE_PASSWORD")
+
+    monkeypatch.setattr(
+        routes,
+        "run_assistance",
+        failing_workflow
+    )
+
+    import logging
+
+    with caplog.at_level(logging.ERROR):
+        response = client.post(
+            "/api/v1/assist",
+            json=complete_profile()
+        )
+
+    assert response.status_code == 500
+
+    assert "Assistance workflow failed" in caplog.text
+    assert "Case ID:" in caplog.text
+
+    assert "SECRET_DATABASE_PASSWORD" not in caplog.text
+    assert "Test" not in caplog.text
+    assert "Rajasthan" not in caplog.text

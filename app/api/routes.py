@@ -1,4 +1,5 @@
 
+import logging
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
@@ -8,6 +9,8 @@ from app.schemas.responses import AssistResponse
 from app.services.workflow import run_assistance
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 
 @router.post(
@@ -23,7 +26,22 @@ def assist(profile: CitizenProfile):
         )
 
     case_id = str(uuid4())
-    result = run_assistance(profile.model_dump(), case_id)
+
+    try:
+        result = run_assistance(profile.model_dump(), case_id)
+
+    except Exception:
+        # Do not log citizen profile data, exception messages,
+        # credentials, or other potentially sensitive information.
+        logger.error(
+            "Assistance workflow failed. Case ID: %s",
+            case_id
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to process your request at this time."
+        ) from None
 
     profile_complete = result.get("profile_complete", False)
     matches = result.get("matches", [])
@@ -34,9 +52,11 @@ def assist(profile: CitizenProfile):
             "summary",
             "Please provide the missing information."
         )
+
     elif not matches:
         status = "no_matches"
         summary = "No matching records were found in the demo corpus."
+
     else:
         status = "completed_demo"
         summary = (
@@ -65,4 +85,3 @@ def assist(profile: CitizenProfile):
         ),
         workflow_trace=result.get("trace", [])
     )
-

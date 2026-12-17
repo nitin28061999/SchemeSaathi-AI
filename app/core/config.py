@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     scheme_data_path: str = "app/data/demo_schemes.json"
     case_db_path: str = "data/schemesaathi_cases.db"
+    case_encryption_key: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

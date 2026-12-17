@@ -1,10 +1,10 @@
-
 from uuid import UUID
 
 from fastapi.testclient import TestClient
 
 from app.api import routes
 from app.main import app
+from app.services.case_store import CaseStore
 
 client = TestClient(app)
 
@@ -238,3 +238,226 @@ def test_assist_logs_safe_case_reference_without_sensitive_details(
     assert "SECRET_DATABASE_PASSWORD" not in caplog.text
     assert "Test" not in caplog.text
     assert "Rajasthan" not in caplog.text
+
+def test_continue_assist_with_valid_token(monkeypatch, tmp_path):
+    store = CaseStore(str(tmp_path / "continuation.db"))
+    monkeypatch.setattr(routes, "case_store", store)
+
+    case_id = "case-continuation-001"
+    token = "test-continuation-secret-token"
+
+    original_profile = {
+        "name": "Demo Citizen",
+        "state": "Rajasthan",
+        "occupation": None,
+        "age": None,
+        "consent": True,
+    }
+
+    store.create_case(case_id, token, original_profile)
+
+    captured = {}
+
+    def fake_workflow(profile, received_case_id):
+        captured["profile"] = profile
+        captured["case_id"] = received_case_id
+
+        return {
+            "profile_complete": False,
+            "matches": [],
+            "missing_information": ["Annual household income"],
+            "recommended_information": [],
+            "document_checklist": [],
+            "document_details": [],
+            "next_steps": [],
+            "trace": ["intake", "clarification"],
+            "summary": "Please provide annual household income.",
+        }
+
+    monkeypatch.setattr(routes, "run_assistance", fake_workflow)
+
+    response = client.post(
+        f"/api/v1/assist/{case_id}/continue",
+        json={
+            "access_token": token,
+            "consent": True,
+            "updates": {
+                "occupation": "farmer",
+                "age": 34,
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["case_id"] == case_id
+    assert response.json()["status"] == "needs_clarification"
+    assert response.json()["continuation_token"] is None
+
+    assert captured["case_id"] == case_id
+    assert captured["profile"]["name"] == "Demo Citizen"
+    assert captured["profile"]["state"] == "Rajasthan"
+    assert captured["profile"]["occupation"] == "farmer"
+    assert captured["profile"]["age"] == 34
+
+    saved = store.get_case(case_id, token)
+
+    assert saved is not None
+    assert saved["profile"]["occupation"] == "farmer"
+    assert saved["profile"]["age"] == 34
+
+
+def test_continue_assist_rejects_wrong_token(monkeypatch, tmp_path):
+    store = CaseStore(str(tmp_path / "continuation.db"))
+    monkeypatch.setattr(routes, "case_store", store)
+
+    case_id = "case-invalid-token"
+
+    store.create_case(
+        case_id,
+        "correct-continuation-token",
+        {"name": "Demo Citizen", "consent": True},
+    )
+
+    def should_not_run(profile, received_case_id):
+        raise AssertionError("Workflow must not run for invalid credentials")
+
+    monkeypatch.setattr(routes, "run_assistance", should_not_run)
+
+    response = client.post(
+        f"/api/v1/assist/{case_id}/continue",
+        json={
+            "access_token": "incorrect-continuation-token",
+            "consent": True,
+            "updates": {"age": 34},
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == (
+        "Case not found or access credentials are invalid."
+    )
+
+
+def test_continue_assist_rejects_unknown_case(monkeypatch, tmp_path):
+    store = CaseStore(str(tmp_path / "continuation.db"))
+    monkeypatch.setattr(routes, "case_store", store)
+
+    response = client.post(
+        "/api/v1/assist/unknown-case/continue",
+        json={
+            "access_token": "valid-looking-continuation-token",
+            "consent": True,
+            "updates": {"age": 34},
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == (
+        "Case not found or access credentials are invalid."
+    )
+
+
+def test_continue_assist_preserves_existing_profile_fields(
+    monkeypatch,
+    tmp_path,
+):
+    store = CaseStore(str(tmp_path / "continuation.db"))
+    monkeypatch.setattr(routes, "case_store", store)
+
+    case_id = "case-preserve-fields"
+    token = "preserve-fields-continuation-token"
+
+    original_profile = {
+        "name": "Demo Citizen",
+        "state": "Rajasthan",
+        "occupation": "farmer",
+        "age": 30,
+        "annual_income_inr": 100000,
+        "consent": True,
+    }
+
+    store.create_case(case_id, token, original_profile)
+
+    def fake_workflow(profile, received_case_id):
+        assert received_case_id == case_id
+        assert profile["name"] == "Demo Citizen"
+        assert profile["state"] == "Rajasthan"
+        assert profile["occupation"] == "farmer"
+        assert profile["annual_income_inr"] == 100000
+        assert profile["age"] == 35
+
+        return {
+            "profile_complete": False,
+            "matches": [],
+            "missing_information": [],
+            "recommended_information": [],
+            "document_checklist": [],
+            "document_details": [],
+            "next_steps": [],
+            "trace": [],
+            "summary": "Updated profile processed.",
+        }
+
+    monkeypatch.setattr(routes, "run_assistance", fake_workflow)
+
+    response = client.post(
+        f"/api/v1/assist/{case_id}/continue",
+        json={
+            "access_token": token,
+            "consent": True,
+            "updates": {"age": 35},
+        },
+    )
+
+    assert response.status_code == 200
+
+    saved = store.get_case(case_id, token)
+
+    assert saved is not None
+    assert saved["profile"]["name"] == "Demo Citizen"
+    assert saved["profile"]["state"] == "Rajasthan"
+    assert saved["profile"]["occupation"] == "farmer"
+    assert saved["profile"]["annual_income_inr"] == 100000
+    assert saved["profile"]["age"] == 35
+
+
+def test_continue_assist_does_not_save_when_workflow_fails(
+    monkeypatch,
+    tmp_path,
+):
+    store = CaseStore(str(tmp_path / "continuation.db"))
+    monkeypatch.setattr(routes, "case_store", store)
+
+    case_id = "case-workflow-failure"
+    token = "workflow-failure-continuation-token"
+
+    original_profile = {
+        "name": "Demo Citizen",
+        "occupation": "farmer",
+        "age": None,
+        "consent": True,
+    }
+
+    store.create_case(case_id, token, original_profile)
+
+    def failing_workflow(profile, received_case_id):
+        raise RuntimeError("SECRET_DATABASE_PASSWORD")
+
+    monkeypatch.setattr(routes, "run_assistance", failing_workflow)
+
+    response = client.post(
+        f"/api/v1/assist/{case_id}/continue",
+        json={
+            "access_token": token,
+            "consent": True,
+            "updates": {"age": 34},
+        },
+    )
+
+    assert response.status_code == 500
+    assert "SECRET_DATABASE_PASSWORD" not in response.text
+
+    saved = store.get_case(case_id, token)
+
+    assert saved is not None
+    assert saved["profile"] == original_profile

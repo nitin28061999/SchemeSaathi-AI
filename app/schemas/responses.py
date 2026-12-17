@@ -34,3 +34,4 @@ class AssistResponse(BaseModel):
     next_steps: list[str]
     safety_notice: str
     workflow_trace: list[str]
+    continuation_token: str | None = None

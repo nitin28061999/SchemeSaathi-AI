@@ -22,3 +22,7 @@ __pycache__/
 # Operating system
 .DS_Store
 Thumbs.db
+# Local database and citizen case data
+data/*.db
+data/*.sqlite
+data/*.sqlite3

@@ -12,27 +12,28 @@ def test_langgraph_routes_incomplete_profile_to_clarification():
 
     result = run_assistance(profile, "GRAPH-TEST-001")
 
-    assert result["case_id"] == "GRAPH-TEST-001"
-    assert result["profile_complete"] is False
+    assert result.get("case_id") == "GRAPH-TEST-001"
+    assert result.get("profile_complete") is False
 
-    assert "Occupation" in result["missing_information"]
-    assert "Age" in result["missing_information"]
+    missing_information = result.get("missing_information", [])
+    assert "Occupation" in missing_information
+    assert "Age" in missing_information
 
     assert any(
         "Clarification Agent" in step
-        for step in result["trace"]
+        for step in result.get("trace", [])
     )
 
-    assert not any(
-        "Discovery Agent" in step
-        for step in result["trace"]
+    assert all(
+        "Discovery Agent" not in step
+        for step in result.get("trace", [])
     )
 
     assert len(result.get("next_steps", [])) > 0
 
-    assert not any(
-        "Tracking Agent" in step
-        for step in result["trace"]
+    assert all(
+        "Tracking Agent" not in step
+        for step in result.get("trace", [])
     )
 
 
@@ -48,15 +49,15 @@ def test_langgraph_executes_complete_profile_workflow():
 
     result = run_assistance(profile, "GRAPH-TEST-002")
 
-    assert result["case_id"] == "GRAPH-TEST-002"
-    assert result["profile_complete"] is True
+    assert result.get("case_id") == "GRAPH-TEST-002"
+    assert result.get("profile_complete") is True
 
-    assert len(result["schemes"]) > 0
+    assert len(result.get("schemes", [])) > 0
     assert "matches" in result
 
     assert "document_checklist" in result
     assert "document_details" in result
-    assert len(result["next_steps"]) > 0
+    assert len(result.get("next_steps", [])) > 0
 
     expected_agents = [
         "Intake Agent",
@@ -69,5 +70,5 @@ def test_langgraph_executes_complete_profile_workflow():
     for agent in expected_agents:
         assert any(
             agent in step
-            for step in result["trace"]
+            for step in result.get("trace", [])
         ), f"{agent} was not executed"

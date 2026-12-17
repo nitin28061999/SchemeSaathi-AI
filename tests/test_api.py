@@ -60,10 +60,42 @@ def test_assist_does_not_run_workflow_without_consent(monkeypatch):
     assert not workflow_called
 
 
-def test_assist_returns_demo_warning_and_document_metadata():
+
+def test_assist_returns_demo_warning_and_document_metadata(monkeypatch):
+    def fake_workflow(profile, case_id):
+        return {
+            "profile_complete": True,
+            "missing_information": [],
+            "recommended_information": [],
+            "matches": [
+                {"scheme_name": "Demo Scheme A"},
+                {"scheme_name": "Demo Scheme B"},
+            ],
+            "document_checklist": ["Aadhaar Card"],
+            "document_details": [
+                {
+                    "name": "Aadhaar Card",
+                    "requirement_status": "unverified",
+                    "evidence_note": "Demo document metadata; verify with the department.",
+                }
+            ],
+            "next_steps": ["Verify the scheme details with the department."],
+            "summary": "Two synthetic demo records matched.",
+            "trace": [
+                "Intake Agent",
+                "Discovery Agent",
+                "Eligibility Agent",
+                "Document Agent",
+                "Guidance Agent",
+                "Safety Review",
+            ],
+        }
+
+    monkeypatch.setattr(routes, "run_assistance", fake_workflow)
+
     response = client.post(
         "/api/v1/assist",
-        json=complete_profile()
+        json=complete_profile(),
     )
 
     assert response.status_code == 200
@@ -90,26 +122,44 @@ def test_assist_returns_demo_warning_and_document_metadata():
         assert document["requirement_status"] == "unverified"
 
 
-def test_assist_requests_missing_required_information():
+def test_assist_requests_missing_required_information(monkeypatch):
+    def fake_workflow(profile, case_id):
+        return {
+            "profile_complete": False,
+            "missing_information": ["Occupation", "Age"],
+            "recommended_information": [
+                "Annual household income",
+                "Landholding in acres",
+            ],
+            "matches": [],
+            "document_checklist": [],
+            "document_details": [],
+            "next_steps": [
+                "Please provide your occupation and age to continue."
+            ],
+            "summary": "Additional profile information is required.",
+            "trace": [
+                "Intake Agent",
+                "Clarification Agent",
+            ],
+        }
+
+    monkeypatch.setattr(routes, "run_assistance", fake_workflow)
+
     payload = complete_profile()
     payload["occupation"] = None
     payload["age"] = None
 
     response = client.post("/api/v1/assist", json=payload)
-
     assert response.status_code == 200
-
     data = response.json()
-
     assert data["status"] == "needs_clarification"
     assert data["profile_complete"] is False
     assert "Occupation" in data["missing_information"]
     assert "Age" in data["missing_information"]
-
     assert data["potential_matches"] == []
     assert data["document_checklist"] == []
     assert data["document_details"] == []
-
     assert any(
         "Clarification Agent" in step
         for step in data["workflow_trace"]
@@ -239,8 +289,15 @@ def test_assist_logs_safe_case_reference_without_sensitive_details(
     assert "Test" not in caplog.text
     assert "Rajasthan" not in caplog.text
 
-def test_continue_assist_with_valid_token(monkeypatch, tmp_path):
-    store = CaseStore(str(tmp_path / "continuation.db"))
+def test_continue_assist_with_valid_token(
+    monkeypatch,
+    tmp_path,
+    test_encryption_key,
+):
+    store = CaseStore(
+        str(tmp_path / "continuation.db"),
+        encryption_key=test_encryption_key,
+    )
     monkeypatch.setattr(routes, "case_store", store)
 
     case_id = "case-continuation-001"
@@ -291,7 +348,9 @@ def test_continue_assist_with_valid_token(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert response.json()["case_id"] == case_id
     assert response.json()["status"] == "needs_clarification"
-    assert response.json()["continuation_token"] is None
+    new_token = response.json()["continuation_token"]
+    assert new_token is not None
+    assert new_token != token
 
     assert captured["case_id"] == case_id
     assert captured["profile"]["name"] == "Demo Citizen"
@@ -299,15 +358,23 @@ def test_continue_assist_with_valid_token(monkeypatch, tmp_path):
     assert captured["profile"]["occupation"] == "farmer"
     assert captured["profile"]["age"] == 34
 
-    saved = store.get_case(case_id, token)
+    assert store.get_case(case_id, token) is None
+    saved = store.get_case(case_id, new_token)
 
     assert saved is not None
     assert saved["profile"]["occupation"] == "farmer"
     assert saved["profile"]["age"] == 34
 
 
-def test_continue_assist_rejects_wrong_token(monkeypatch, tmp_path):
-    store = CaseStore(str(tmp_path / "continuation.db"))
+def test_continue_assist_rejects_wrong_token(
+    monkeypatch,
+    tmp_path,
+    test_encryption_key,
+):
+    store = CaseStore(
+        str(tmp_path / "continuation.db"),
+        encryption_key=test_encryption_key,
+    )
     monkeypatch.setattr(routes, "case_store", store)
 
     case_id = "case-invalid-token"
@@ -338,8 +405,15 @@ def test_continue_assist_rejects_wrong_token(monkeypatch, tmp_path):
     )
 
 
-def test_continue_assist_rejects_unknown_case(monkeypatch, tmp_path):
-    store = CaseStore(str(tmp_path / "continuation.db"))
+def test_continue_assist_rejects_unknown_case(
+    monkeypatch,
+    tmp_path,
+    test_encryption_key,
+):
+    store = CaseStore(
+        str(tmp_path / "continuation.db"),
+        encryption_key=test_encryption_key,
+    )
     monkeypatch.setattr(routes, "case_store", store)
 
     response = client.post(
@@ -360,8 +434,12 @@ def test_continue_assist_rejects_unknown_case(monkeypatch, tmp_path):
 def test_continue_assist_preserves_existing_profile_fields(
     monkeypatch,
     tmp_path,
+    test_encryption_key,
 ):
-    store = CaseStore(str(tmp_path / "continuation.db"))
+    store = CaseStore(
+        str(tmp_path / "continuation.db"),
+        encryption_key=test_encryption_key,
+    )
     monkeypatch.setattr(routes, "case_store", store)
 
     case_id = "case-preserve-fields"
@@ -411,7 +489,11 @@ def test_continue_assist_preserves_existing_profile_fields(
 
     assert response.status_code == 200
 
-    saved = store.get_case(case_id, token)
+    new_token = response.json()["continuation_token"]
+    assert new_token is not None
+    assert store.get_case(case_id, token) is None
+
+    saved = store.get_case(case_id, new_token)
 
     assert saved is not None
     assert saved["profile"]["name"] == "Demo Citizen"
@@ -424,8 +506,12 @@ def test_continue_assist_preserves_existing_profile_fields(
 def test_continue_assist_does_not_save_when_workflow_fails(
     monkeypatch,
     tmp_path,
+    test_encryption_key,
 ):
-    store = CaseStore(str(tmp_path / "continuation.db"))
+    store = CaseStore(
+        str(tmp_path / "continuation.db"),
+        encryption_key=test_encryption_key,
+    )
     monkeypatch.setattr(routes, "case_store", store)
 
     case_id = "case-workflow-failure"
@@ -459,5 +545,49 @@ def test_continue_assist_does_not_save_when_workflow_fails(
 
     saved = store.get_case(case_id, token)
 
+    assert saved is not None
+    assert saved["profile"] == original_profile
+
+
+def test_continue_assist_does_not_rotate_token_when_workflow_fails(
+    monkeypatch,
+    tmp_path,
+    test_encryption_key,
+):
+    store = CaseStore(
+        str(tmp_path / "rotation-failure.db"),
+        encryption_key=test_encryption_key,
+    )
+    monkeypatch.setattr(routes, "case_store", store)
+
+    case_id = "case-rotation-failure"
+    token = "rotation-failure-continuation-token"
+    original_profile = {
+        "name": "Demo Citizen",
+        "occupation": "farmer",
+        "age": None,
+        "consent": True,
+    }
+
+    store.create_case(case_id, token, original_profile)
+
+    def failing_workflow(profile, received_case_id):
+        raise RuntimeError("Simulated workflow failure")
+
+    monkeypatch.setattr(routes, "run_assistance", failing_workflow)
+
+    response = client.post(
+        f"/api/v1/assist/{case_id}/continue",
+        json={
+            "access_token": token,
+            "consent": True,
+            "updates": {"age": 34},
+        },
+    )
+
+    assert response.status_code == 500
+
+    # Original token must remain valid.
+    saved = store.get_case(case_id, token)
     assert saved is not None
     assert saved["profile"] == original_profile

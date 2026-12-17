@@ -9,13 +9,18 @@ from app.core.config import settings
 from app.schemas.requests import CitizenProfile, ContinueAssistRequest
 from app.schemas.responses import AssistResponse, DocumentDetail
 from app.services.case_store import CaseStore
-from app.services.graph import run_assistance
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+def run_assistance(*args, **kwargs):
+    from app.services.graph import run_assistance as workflow
 
+    return workflow(*args, **kwargs)
 # Persistent repository for citizen assistance cases.
-case_store = CaseStore(settings.case_db_path)
+case_store = CaseStore(
+    db_path=settings.case_db_path,
+    encryption_key=settings.case_encryption_key,
+)
 
 
 @router.post(
@@ -129,15 +134,17 @@ def continue_assist(
 
     # Preserve the original consent record.
     updated_profile["consent"] = True
+    new_continuation_token = secrets.token_urlsafe(32)
 
     try:
         # Rerun the workflow with the original case ID.
         result = run_assistance(updated_profile, case_id)
 
         # Persist changes only after successful workflow execution.
-        saved = case_store.update_profile(
+        saved = case_store.update_profile_and_rotate_token(
             case_id=case_id,
-            access_token=request.access_token,
+            current_token=request.access_token,
+            new_token=new_continuation_token,
             profile=updated_profile,
         )
 
@@ -194,5 +201,5 @@ def continue_assist(
             "with the relevant government department."
         ),
         workflow_trace=result.get("trace", []),
-        continuation_token=None,
+        continuation_token=new_continuation_token,
     )

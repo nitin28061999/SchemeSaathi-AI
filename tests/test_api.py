@@ -29,6 +29,41 @@ def test_health():
     assert response.json()["status"] == "ok"
 
 
+def test_liveness():
+    response = client.get("/health/live")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "alive"}
+
+
+def test_readiness_when_database_available(monkeypatch):
+    monkeypatch.setattr(
+        routes.case_store,
+        "health_check",
+        lambda: True,
+    )
+
+    response = client.get("/health/ready")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "database": "available",
+    }
+
+
+def test_readiness_when_database_unavailable(monkeypatch):
+    monkeypatch.setattr(
+        routes.case_store,
+        "health_check",
+        lambda: False,
+    )
+
+    response = client.get("/health/ready")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database is unavailable."
+
 def test_assist_requires_consent():
     payload = complete_profile()
     payload["consent"] = False

@@ -1,0 +1,22 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: schemesaathi-api:phase4
+    container_name: schemesaathi-api
+    env_file:
+      - .env
+    environment:
+      CASE_DB_PATH: /app/data/schemesaathi_cases.db
+      SCHEME_DATA_PATH: /app/app/data/demo_schemes.json
+    ports:
+      - "8001:8000"
+    volumes:
+      - scheme_cases:/app/data
+    restart: unless-stopped
+
+volumes:
+  scheme_cases:
+    external: true
+    name: schemesaathi_cases

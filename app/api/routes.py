@@ -2,7 +2,7 @@
 import logging
 import secrets
 from uuid import uuid4
-
+from app.services.audit import log_audit_event
 from fastapi import APIRouter, HTTPException
 
 from app.core.config import settings
@@ -48,11 +48,20 @@ def assist(profile: CitizenProfile):
             access_token=continuation_token,
             profile=profile_data,
         )
+        log_audit_event(
+            "case_created",
+            case_id=case_id,
+        )
 
     except Exception:  # noqa: BLE001
         logger.error(
             "Assistance workflow failed. Case ID: %s",
             case_id,
+        )
+        log_audit_event(
+            "case_created",
+            case_id=case_id,
+            outcome="failure",
         )
         raise HTTPException(
             status_code=500,
@@ -118,10 +127,19 @@ def continue_assist(
     )
 
     if existing_case is None:
+        log_audit_event(
+            "case_accessed",
+            case_id=case_id,
+            outcome="failure",
+        )
         raise HTTPException(
             status_code=404,
             detail="Case not found or access credentials are invalid.",
         )
+    log_audit_event(
+        "case_accessed",
+        case_id=case_id,
+    )
 
     # Merge only explicitly supplied, non-null values.
     updated_fields = request.updates.model_dump(
@@ -150,7 +168,15 @@ def continue_assist(
 
         if not saved:
             raise RuntimeError("Case persistence failed.")
+        log_audit_event(
+            "case_updated",
+            case_id=case_id,
+        )
 
+        log_audit_event(
+            "token_rotated",
+            case_id=case_id,
+        )
     except Exception:  # noqa: BLE001
         logger.error(
             "Assistance continuation failed. Case ID: %s",

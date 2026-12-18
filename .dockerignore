@@ -1,0 +1,28 @@
+# Secrets
+.env
+.env.*
+
+# Python environments and caches
+.venv/
+.venv-*/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Git and editor files
+.git/
+.vscode/
+
+# Local citizen database and runtime data
+/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend and tests are not part of the API image
+/frontend/
+/tests/
+
+# Logs
+*.log

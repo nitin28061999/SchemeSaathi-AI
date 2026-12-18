@@ -41,6 +41,25 @@ class CaseStore:
         connection.row_factory = sqlite3.Row
         return connection
 
+    def health_check(self) -> bool:
+        """Check whether the existing SQLite database is accessible."""
+        try:
+            database_uri = (
+                f"{self.db_path.resolve().as_uri()}?mode=rw"
+            )
+
+            with sqlite3.connect(
+                database_uri,
+                uri=True,
+                timeout=2,
+            ) as connection:
+                connection.execute("SELECT 1").fetchone()
+
+            return True
+
+        except sqlite3.Error:
+            return False
+
     @staticmethod
     def _now() -> datetime:
         return datetime.now(UTC)

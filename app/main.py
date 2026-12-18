@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 
 from app.api.routes import router
 from app.core.config import settings
@@ -25,3 +25,23 @@ def health():
         "service": settings.app_name,
         "environment": settings.environment,
     }
+
+
+@app.get("/health/live", tags=["System"])
+def liveness():
+    """Confirm that the API process is responding."""
+    return {"status": "alive"}
+
+
+@app.get("/health/ready", tags=["System"])
+def readiness():
+    """Confirm that the API and its SQLite database are ready."""
+    from app.api.routes import case_store
+
+    if not case_store.health_check():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is unavailable.",
+        )
+
+    return {"status": "ready", "database": "available"}

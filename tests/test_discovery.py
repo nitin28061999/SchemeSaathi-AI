@@ -1,8 +1,12 @@
+from datetime import date
 
 import pytest
 
 from app.agents.discovery import (
     discovery_agent,
+    is_discoverable_record,
+    load_scheme_catalogue,
+    load_scheme_sources,
     load_schemes,
     validate_scheme_record,
 )
@@ -90,6 +94,14 @@ def test_official_record_requires_trusted_https_domain(
     with pytest.raises(ValueError):
         validate_scheme_record(record)
 
+def test_official_record_rejects_lookalike_government_domain(
+    synthetic_scheme,
+):
+    record = make_official_record(synthetic_scheme)
+    record["source_url"] = "https://gov.in.example.com/scheme"
+
+    with pytest.raises(ValueError):
+        validate_scheme_record(record)
 
 def test_official_record_requires_verification_evidence(
     synthetic_scheme,
@@ -116,26 +128,16 @@ def test_invalid_source_type_is_rejected(synthetic_scheme):
         validate_scheme_record(synthetic_scheme)
 
 
-def test_discovery_excludes_unverified_official_records(
+def test_discovery_excludes_official_records_without_source_evidence(
     synthetic_scheme,
     monkeypatch,
 ):
     demo_record = synthetic_scheme
-    unverified_record = make_official_record(synthetic_scheme)
-    unverified_record.update({
-        "verification_status": "unverified",
-        "verification_method": "not_verified",
-        "verification_evidence": None,
-    })
-    verified_record = make_official_record(synthetic_scheme)
+    official_record = make_official_record(synthetic_scheme)
 
     monkeypatch.setattr(
         "app.agents.discovery.load_schemes",
-        lambda: [
-            demo_record,
-            unverified_record,
-            verified_record,
-        ],
+        lambda: [demo_record, official_record],
     )
 
     result = discovery_agent({
@@ -148,15 +150,11 @@ def test_discovery_excludes_unverified_official_records(
 
     discovered_ids = [
         scheme["scheme_id"]
-        for scheme in result["schemes"] # pyright: ignore[reportTypedDictNotRequiredAccess]
+        for scheme in result.get("schemes", [])
     ]
+
     assert "TEST-001" in discovered_ids
-    assert "OFFICIAL-TEST-001" in discovered_ids
-    assert len(discovered_ids) == 2
-    assert any(
-        "excluded 1" in item
-        for item in result["trace"] # pyright: ignore[reportTypedDictNotRequiredAccess]
-    )
+    assert "OFFICIAL-TEST-001" not in discovered_ids
 
 
 def test_discovery_excludes_unknown_record_types(
@@ -179,3 +177,159 @@ def test_discovery_excludes_unknown_record_types(
     })
 
     assert result["schemes"] == [] # pyright: ignore[reportTypedDictNotRequiredAccess]
+
+
+def test_load_schemes_combines_demo_and_empty_official_catalogues():
+    schemes = load_schemes()
+
+    assert len(schemes) == 2
+    assert all(
+        scheme["source_type"] == "synthetic_demo"
+        for scheme in schemes
+    )
+
+
+def test_official_catalogue_rejects_synthetic_record(
+    synthetic_scheme,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "app.agents.discovery.load_json_list",
+        lambda path: [synthetic_scheme],
+    )
+
+    with pytest.raises(ValueError, match="Expected source_type"):
+        load_scheme_catalogue(
+            "unused.json",
+            "official",
+        )
+
+
+def test_source_referencing_unknown_scheme_is_rejected(monkeypatch):
+    source = {
+        "source_id": "SRC-UNKNOWN-001",
+        "scheme_id": "UNKNOWN-SCHEME",
+        "title": "Illustrative guideline",
+        "department": "Illustrative Department",
+        "source_type": "government_guideline",
+        "source_status": "historical",
+        "source_url": "https://department.gov.in/guideline.pdf",
+        "retrieved_at": "2026-12-19T10:00:00Z",
+        "evidence_note": "Test fixture only.",
+    }
+
+    monkeypatch.setattr(
+        "app.agents.discovery.load_json_list",
+        lambda path: [source],
+    )
+
+    with pytest.raises(ValueError, match="unknown official scheme"):
+        load_scheme_sources(set())
+
+
+def test_malformed_source_record_is_rejected(monkeypatch):
+    monkeypatch.setattr(
+        "app.agents.discovery.load_json_list",
+        lambda path: [{"source_id": "MISSING-REQUIRED-FIELDS"}],
+    )
+
+    with pytest.raises(ValueError, match="Invalid scheme source"):
+        load_scheme_sources({"OFFICIAL-TEST-001"})
+
+
+def make_source_evidence(scheme_id, **overrides):
+    today = date.today()
+    source = {
+        "source_id": "SRC-TEST-001",
+        "scheme_id": scheme_id,
+        "title": "Illustrative government guideline",
+        "department": "Illustrative Department",
+        "source_type": "government_guideline",
+        "source_status": "current",
+        "source_url": "https://department.gov.in/guideline.pdf",
+        "retrieved_at": "2026-12-19T10:00:00Z",
+        "reviewed_on": today.isoformat(),
+        "evidence_note": "Structural test fixture only.",
+    }
+    source.update(overrides)
+    return source
+
+
+def test_official_record_with_current_linked_evidence_is_discoverable(
+    synthetic_scheme,
+):
+    record = make_official_record(synthetic_scheme)
+    record["source_evidence"] = [
+        make_source_evidence(record["scheme_id"])
+    ]
+
+    assert is_discoverable_record(record) is True
+
+
+def test_official_record_without_evidence_is_not_discoverable(
+    synthetic_scheme,
+):
+    record = make_official_record(synthetic_scheme)
+    record["source_evidence"] = []
+
+    assert is_discoverable_record(record) is False
+
+
+def test_historical_source_evidence_is_not_discoverable(
+    synthetic_scheme,
+):
+    record = make_official_record(synthetic_scheme)
+    record["source_evidence"] = [
+        make_source_evidence(
+            record["scheme_id"],
+            source_status="historical",
+        )
+    ]
+
+    assert is_discoverable_record(record) is False
+
+
+def test_load_schemes_attaches_sources_to_matching_official_record(
+    synthetic_scheme,
+    monkeypatch,
+):
+    demo = synthetic_scheme.copy()
+    official = make_official_record(synthetic_scheme)
+    source = make_source_evidence(official["scheme_id"])
+
+    def fake_catalogue(path, expected_source_type):
+        if expected_source_type == "synthetic_demo":
+            return [demo.copy()]
+        return [official.copy()]
+
+    monkeypatch.setattr(
+        "app.agents.discovery.load_scheme_catalogue",
+        fake_catalogue,
+    )
+
+    monkeypatch.setattr(
+        "app.agents.discovery.load_scheme_sources",
+        lambda official_ids: [source.copy()],
+    )
+
+    schemes = load_schemes()
+    by_id = {
+        scheme["scheme_id"]: scheme
+        for scheme in schemes
+    }
+
+    assert by_id["OFFICIAL-TEST-001"]["source_evidence"] == [source]
+    assert "source_evidence" not in by_id["TEST-001"]
+
+
+def test_duplicate_source_ids_are_rejected(monkeypatch):
+    from app.agents.discovery import load_scheme_sources
+
+    source = make_source_evidence("OFFICIAL-TEST-001")
+    monkeypatch.setattr(
+        "app.agents.discovery.load_json_list",
+        lambda path: [source, source.copy()],
+    )
+
+    with pytest.raises(ValueError, match="Duplicate source_id"):
+        load_scheme_sources({"OFFICIAL-TEST-001"})

@@ -3,7 +3,31 @@ import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from app.services.case_store import CaseStore
+
+
+def test_case_store_rejects_missing_encryption_key(tmp_path):
+    with pytest.raises(
+        ValueError,
+        match="Case encryption key is required",
+    ):
+        CaseStore(
+            str(tmp_path / "missing-key.db"),
+            encryption_key="",
+        )
+
+
+def test_case_store_rejects_invalid_encryption_key(tmp_path):
+    with pytest.raises(
+        ValueError,
+        match="Invalid case encryption key",
+    ):
+        CaseStore(
+            str(tmp_path / "invalid-key.db"),
+            encryption_key="not-a-valid-fernet-key",
+        )
 
 
 def test_case_store_creates_and_retrieves_case(
@@ -121,6 +145,7 @@ def test_case_store_does_not_update_with_wrong_token(
     assert result is not None
     assert result["profile"] == {"occupation": "farmer"}
 
+
 def test_case_store_does_not_update_unknown_case(
     tmp_path,
     test_encryption_key,
@@ -197,6 +222,7 @@ def test_case_store_persists_profile_across_instances(
     assert saved["profile"]["name"] == "Demo Citizen"
     assert saved["profile"]["state"] == "Rajasthan"
     assert saved["profile"]["age"] == 34
+
 
 def test_case_store_rejects_expired_token(
     tmp_path,

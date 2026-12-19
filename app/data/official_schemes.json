@@ -1,1 +1,29 @@
-[]
+
+[
+  {
+    "scheme_id": "RJ-MUSHROOM-001",
+    "name": "Mushroom Production (मशरूम उत्पादन)",
+    "description": "Rajasthan government scheme entry for mushroom production. Scheme terms, current benefits, eligibility conditions and application requirements are still under review.",
+    "state": "Rajasthan",
+    "occupation": [
+      "farmer",
+      "farmer_group"
+    ],
+    "benefit_description": null,
+    "benefit_amount_inr": null,
+    "benefit_frequency": null,
+    "documents": [],
+    "application_process": [],
+    "application_url": "https://livelihoods.rajasthan.gov.in/rsldc/#/scheme/detail/150",
+    "source_type": "official",
+    "source_name": "Rajasthan Horticulture Department — scheme portal entry",
+    "source_url": "https://livelihoods.rajasthan.gov.in/rsldc/#/scheme/detail/150",
+    "source_checked_on": "2026-12-19",
+    "verification_status": "unverified",
+    "verification_method": "not_verified",
+    "verification_evidence": null,
+    "department": "Rajasthan Horticulture Department",
+    "evidence_note": "Scheme entry captured for structured research. Current benefits, eligibility, district coverage, application instructions and document requirements have not been independently verified. Historical guideline figures must not be presented as current benefits.",
+    "is_demo": false
+  }
+]

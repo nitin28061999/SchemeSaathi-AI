@@ -57,7 +57,7 @@ def make_official_record(synthetic_scheme):
 def test_load_schemes_returns_valid_records():
     schemes = load_schemes()
 
-    assert len(schemes) == 2
+    assert len(schemes) == 3
 
     for scheme in schemes:
         validate_scheme_record(scheme)
@@ -179,13 +179,28 @@ def test_discovery_excludes_unknown_record_types(
     assert result["schemes"] == [] # pyright: ignore[reportTypedDictNotRequiredAccess]
 
 
-def test_load_schemes_combines_demo_and_empty_official_catalogues():
+def test_load_schemes_combines_demo_and_official_catalogues():
     schemes = load_schemes()
 
-    assert len(schemes) == 2
+    assert len(schemes) == 3
+    demo_schemes = [
+        scheme for scheme in schemes
+        if scheme["source_type"] == "synthetic_demo"
+    ]
+    official_schemes = [
+        scheme for scheme in schemes
+        if scheme["source_type"] == "official"
+    ]
+
+    assert len(demo_schemes) == 2
+    assert len(official_schemes) == 1
+    official_scheme = official_schemes[0]
+    assert official_scheme["scheme_id"] == "RJ-MUSHROOM-001"
+    assert official_scheme["verification_status"] == "unverified"
+    assert is_discoverable_record(official_scheme) is False
     assert all(
-        scheme["source_type"] == "synthetic_demo"
-        for scheme in schemes
+        is_discoverable_record(scheme)
+        for scheme in demo_schemes
     )
 
 
@@ -283,6 +298,20 @@ def test_historical_source_evidence_is_not_discoverable(
         make_source_evidence(
             record["scheme_id"],
             source_status="historical",
+        )
+    ]
+
+    assert is_discoverable_record(record) is False
+
+
+def test_conflicting_source_evidence_is_not_discoverable(
+    synthetic_scheme,
+):
+    record = make_official_record(synthetic_scheme)
+    record["source_evidence"] = [
+        make_source_evidence(
+            record["scheme_id"],
+            source_status="conflicting",
         )
     ]
 

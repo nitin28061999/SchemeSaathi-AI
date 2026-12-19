@@ -49,9 +49,14 @@ def load_json_list(configured_path: str) -> list[dict[str, Any]]:
 
 
 def validate_scheme_record(scheme: dict[str, Any]) -> None:
-    """Validate a scheme record using the central Pydantic model."""
+    """Validate scheme fields; source evidence has its own schema."""
     try:
-        SchemeRecord.model_validate(scheme)
+        scheme_fields = {
+            key: value
+            for key, value in scheme.items()
+            if key != "source_evidence"
+        }
+        SchemeRecord.model_validate(scheme_fields)
     except ValidationError as exc:
         raise ValueError(
             f"Invalid scheme record: {exc}"

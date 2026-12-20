@@ -12,7 +12,7 @@ from app.schemas.scheme import (
     is_trusted_government_url,
 )
 from app.schemas.scheme_source import SchemeSource
-
+from app.services.verification import evaluate_scheme_publication
 
 def resolve_data_path(configured_path: str) -> Path:
     """Resolve a configured data path relative to the project root."""
@@ -203,31 +203,51 @@ def is_acceptable_source_evidence(
     return not (effective_to and effective_to < today)
 
 
+
 def is_discoverable_record(scheme: dict[str, Any]) -> bool:
-    """Apply the citizen-facing discovery policy."""
+    """Apply the shared citizen-facing publication policy."""
     if scheme.get("source_type") == "synthetic_demo":
         return scheme.get("is_demo") is True
 
-    if scheme.get("source_type") == "official":
-        if (
-            scheme.get("is_demo") is not False
-            or scheme.get("verification_status") != "verified"
-        ):
-            return False
+    if scheme.get("source_type") != "official":
+        return False
 
-        evidence = scheme.get("source_evidence", [])
+    evidence = scheme.get("source_evidence", [])
 
-        if not isinstance(evidence, list):
-            return False
+    if not isinstance(evidence, list):
+        return False
 
-        return any(
-            isinstance(source, dict)
-            and source.get("scheme_id") == scheme.get("scheme_id")
-            and is_acceptable_source_evidence(source)
-            for source in evidence
+    try:
+        scheme_fields = {
+            key: value
+            for key, value in scheme.items()
+            if key != "source_evidence"
+        }
+
+        validated_scheme = SchemeRecord.model_validate(
+            scheme_fields
         )
 
-    return False
+        validated_sources = [
+            SchemeSource.model_validate(source)
+            for source in evidence
+            if isinstance(source, dict)
+        ]
+
+        # Reject malformed evidence rather than silently ignoring it.
+        if len(validated_sources) != len(evidence):
+            return False
+
+        decision = evaluate_scheme_publication(
+            validated_scheme,
+            validated_sources,
+        )
+
+        return decision.status == "approved"
+
+    except (ValidationError, ValueError, TypeError):
+        return False
+
 
 def discovery_agent(state: SchemeState) -> SchemeState:
     """Discover matching records that pass the discovery policy."""

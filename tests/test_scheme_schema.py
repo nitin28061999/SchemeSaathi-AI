@@ -77,6 +77,18 @@ def test_synthetic_scheme_cannot_claim_verification_evidence(
         SchemeRecord.model_validate(synthetic_scheme)
 
 
+def test_synthetic_scheme_cannot_have_publication_approval(
+    synthetic_scheme,
+):
+    synthetic_scheme["publication_approval"] = {"status": "pending"}
+
+    with pytest.raises(
+        ValidationError,
+        match="Synthetic records cannot have publication approval.",
+    ):
+        SchemeRecord.model_validate(synthetic_scheme)
+
+
 def test_verified_official_record_requires_valid_metadata(
     synthetic_scheme,
 ):
@@ -130,6 +142,39 @@ def test_valid_official_record_passes_structural_validation(
     assert scheme.is_demo is False
 
     # This test does NOT establish that the domain or scheme is genuine.
+
+
+def test_official_record_without_publication_approval_is_accepted(
+    synthetic_scheme,
+):
+    record = make_official_record(synthetic_scheme)
+
+    scheme = SchemeRecord.model_validate(record)
+
+    assert scheme.publication_approval is None
+
+
+def test_approved_publication_requires_verified_official_metadata(
+    synthetic_scheme,
+):
+    record = make_official_record(synthetic_scheme)
+    record["verification_status"] = "unverified"
+    record["verification_method"] = "not_verified"
+    record["verification_evidence"] = None
+    record["department"] = None
+    record["publication_approval"] = {
+        "status": "approved",
+        "approved_by": "Reviewer",
+        "approved_on": "2026-12-15",
+        "approval_reference": "APPROVAL-001",
+        "reconciliation_evidence": "Reconciled against source.",
+    }
+
+    with pytest.raises(
+        ValidationError,
+        match="Publication approval requires verified scheme metadata.",
+    ):
+        SchemeRecord.model_validate(record)
 
 
 def test_unexpected_fields_are_rejected(synthetic_scheme):

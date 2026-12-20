@@ -1,10 +1,9 @@
 
 from datetime import date
-from urllib.parse import urlsplit
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
 
 TRUSTED_GOVERNMENT_DOMAIN_SUFFIXES = (
     "gov.in",
@@ -27,7 +26,7 @@ def is_trusted_government_url(url: str) -> bool:
         return False
 
     return any(
-        hostname == suffix or hostname.endswith("." + suffix)
+        hostname == suffix or hostname.endswith(f".{suffix}")
         for suffix in TRUSTED_GOVERNMENT_DOMAIN_SUFFIXES
     )
 
@@ -61,6 +60,52 @@ class SchemeDocument(BaseModel):
             )
         return self
 
+class PublicationApproval(BaseModel):
+    """Explicit authorization to publish an official scheme."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["pending", "approved", "blocked"]
+
+    approved_by: str | None = None
+    approved_on: date | None = None
+    approval_reference: str | None = None
+    reconciliation_evidence: str | None = None
+
+    @model_validator(mode="after")
+    def validate_approval(self):
+        if self.status == "approved":
+            required_fields = {
+                "approved_by": self.approved_by,
+                "approved_on": self.approved_on,
+                "approval_reference": self.approval_reference,
+                "reconciliation_evidence": (
+                    self.reconciliation_evidence
+                ),
+            }
+
+            missing = [
+                name for name, value in required_fields.items()
+                if not value or (
+                    isinstance(value, str) and not value.strip()
+                )
+            ]
+
+            if missing:
+                raise ValueError(
+                    "Approved publication requires: "
+                    + ", ".join(missing)
+                )
+
+            if (
+                self.approved_on is not None
+                and self.approved_on > date.today()
+            ):
+                raise ValueError(
+                    "Approval date cannot be in the future."
+                )
+
+        return self
 
 class SchemeRecord(BaseModel):
     """Standardized and source-aware scheme record."""
@@ -71,7 +116,7 @@ class SchemeRecord(BaseModel):
     scheme_id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     description: str = ""
-
+    publication_approval: PublicationApproval | None = None
     # Geographic and beneficiary coverage
     state: str = Field(min_length=1)
     occupation: list[str] = Field(min_length=1)
@@ -154,8 +199,22 @@ class SchemeRecord(BaseModel):
                     "Synthetic records cannot claim verification evidence."
                 )
 
+            if self.publication_approval is not None:
+                raise ValueError(
+                    "Synthetic records cannot have publication approval."
+                )
+
         # Official records must satisfy provenance requirements.
         if self.source_type == "official":
+            if (
+                self.publication_approval is not None
+                and self.publication_approval.status == "approved"
+                and self.verification_status != "verified"
+            ):
+                raise ValueError(
+                    "Publication approval requires verified scheme metadata."
+                )
+
             if self.is_demo is not False:
                 raise ValueError(
                     "Official records must have is_demo=false."

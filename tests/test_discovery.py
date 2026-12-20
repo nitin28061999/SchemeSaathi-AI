@@ -274,12 +274,50 @@ def test_official_record_with_current_linked_evidence_is_discoverable(
     synthetic_scheme,
 ):
     record = make_official_record(synthetic_scheme)
+    record["publication_approval"] = {
+    "status": "approved",
+    "approved_by": "Test Reviewer",
+    "approved_on": date.today().isoformat(),
+    "approval_reference": "TEST-APPROVAL-001",
+    "reconciliation_evidence": (
+        "Current source evidence reconciled for testing."
+    ),
+}
     record["source_evidence"] = [
         make_source_evidence(record["scheme_id"])
     ]
 
     assert is_discoverable_record(record) is True
 
+def test_conflicting_source_blocks_approved_official_record(
+    synthetic_scheme,
+):
+    record = make_official_record(synthetic_scheme)
+
+    record["publication_approval"] = {
+        "status": "approved",
+        "approved_by": "Test Reviewer",
+        "approved_on": date.today().isoformat(),
+        "approval_reference": "TEST-APPROVAL-001",
+        "reconciliation_evidence": "Test reconciliation.",
+    }
+
+    current_source = make_source_evidence(
+        record["scheme_id"]
+    )
+
+    conflicting_source = make_source_evidence(
+        record["scheme_id"]
+    )
+    conflicting_source["source_id"] = "TEST-SOURCE-CONFLICT"
+    conflicting_source["source_status"] = "conflicting"
+
+    record["source_evidence"] = [
+        current_source,
+        conflicting_source,
+    ]
+
+    assert is_discoverable_record(record) is False
 
 def test_official_record_without_evidence_is_not_discoverable(
     synthetic_scheme,

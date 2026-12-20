@@ -1,7 +1,11 @@
-
 from typing import Any
 
+from pydantic import ValidationError
+
 from app.agents.state import SchemeState
+from app.schemas.scheme import SchemeRecord
+from app.schemas.scheme_source import SchemeSource
+from app.services.verification import evaluate_scheme_publication
 
 
 def extract_document_details(document: Any) -> dict[str, Any] | None:
@@ -66,12 +70,49 @@ def document_agent(state: SchemeState) -> SchemeState:
         }
     }
 
-    document_details = []
-    seen_names = set()
+    document_details: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
 
     for scheme in schemes:
         if scheme.get("scheme_id") not in eligible_ids:
             continue
+
+        if scheme.get("source_type") == "official":
+            evidence = scheme.get("source_evidence", [])
+
+            try:
+                if not isinstance(evidence, list):
+                    raise ValueError("Invalid source evidence collection.")
+
+                scheme_fields = {
+                    key: value
+                    for key, value in scheme.items()
+                    if key != "source_evidence"
+                }
+
+                validated_scheme = SchemeRecord.model_validate(
+                    scheme_fields
+                )
+
+                validated_sources = [
+                    SchemeSource.model_validate(source)
+                    for source in evidence
+                    if isinstance(source, dict)
+                ]
+
+                if len(validated_sources) != len(evidence):
+                    raise ValueError("Malformed source evidence.")
+
+                decision = evaluate_scheme_publication(
+                    validated_scheme,
+                    validated_sources,
+                )
+
+                if decision.status != "approved":
+                    continue
+
+            except (ValidationError, ValueError, TypeError):
+                continue
 
         for document in scheme.get("documents", []):
             details = extract_document_details(document)
@@ -87,9 +128,7 @@ def document_agent(state: SchemeState) -> SchemeState:
             seen_names.add(deduplication_key)
             document_details.append(details)
 
-    document_checklist = [
-        item["name"] for item in document_details
-    ]
+    document_checklist = [item["name"] for item in document_details]
 
     trace = state.get("trace", []) + [
         "Document Agent: prepared a preliminary document checklist "  # noqa: ISC004
@@ -99,6 +138,6 @@ def document_agent(state: SchemeState) -> SchemeState:
 
     return {
         "document_checklist": document_checklist,
-        "document_details": document_details, # pyright: ignore[reportReturnType]
+        "document_details": document_details,  # pyright: ignore[reportReturnType]
         "trace": trace,
     }

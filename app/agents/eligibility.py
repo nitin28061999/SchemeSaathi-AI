@@ -1,5 +1,9 @@
+from pydantic import ValidationError
 
 from app.agents.state import SchemeState
+from app.schemas.scheme import SchemeRecord
+from app.schemas.scheme_source import SchemeSource
+from app.services.verification import evaluate_scheme_publication
 
 
 def evaluate_range(
@@ -92,6 +96,89 @@ def eligibility_agent(state: SchemeState) -> SchemeState:
     ]
 
     for scheme in state.get("schemes", []):
+        if scheme.get("source_type") == "official":
+            evidence = scheme.get("source_evidence", [])
+
+            try:
+                if not isinstance(evidence, list):
+                    raise TypeError("Invalid source evidence collection.")
+
+                scheme_fields = {
+                    key: value
+                    for key, value in scheme.items()
+                    if key != "source_evidence"
+                }
+
+                validated_scheme = SchemeRecord.model_validate(
+                    scheme_fields
+                )
+
+                validated_sources = [
+                    SchemeSource.model_validate(source)
+                    for source in evidence
+                    if isinstance(source, dict)
+                ]
+
+                if len(validated_sources) != len(evidence):
+                    raise ValueError("Malformed source evidence.")
+
+                decision = evaluate_scheme_publication(
+                    validated_scheme,
+                    validated_sources,
+                )
+
+            except (ValidationError, ValueError, TypeError):
+                decision = None
+
+            if decision is None or decision.status != "approved":
+                status = (
+                    decision.status
+                    if decision is not None
+                    else "pending"
+                )
+
+                matches.append({
+                    "scheme_id": scheme.get("scheme_id", ""),
+                    "scheme_name": scheme.get("name", ""),
+                    "assessment": (
+                        "publication_blocked"
+                        if status == "blocked"
+                        else "publication_pending"
+                    ),
+                    "explanation": (
+                        "Eligibility assessment withheld because "
+                        "official publication requirements have not "
+                        "been satisfied."
+                    ),
+                    "checks": [],
+                    "failed_criteria": [],
+                    "unknown_criteria": [],
+                    "record_label": (
+                        "Official scheme not cleared for publication."
+                    ),
+                    "publication_status": status,
+                    "publication_reasons": (
+                        decision.reasons
+                        if decision is not None
+                        else ["Scheme or source evidence failed validation."]
+                    ),
+                    "source": {
+                        "name": scheme.get("source_name", ""),
+                        "url": scheme.get("source_url", ""),
+                        "source_type": "official",
+                        "verification_status": scheme.get(
+                            "verification_status", "unverified"
+                        ),
+                        "is_demo": False,
+                    },
+                    "disclaimer": (
+                        "No eligibility assessment was performed because "
+                        "the official scheme has not passed publication "
+                        "verification."
+                    ),
+                })
+                continue
+
         checks = []
         unknown = []
 

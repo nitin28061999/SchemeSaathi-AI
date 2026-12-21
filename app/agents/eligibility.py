@@ -66,8 +66,70 @@ def get_record_label(scheme: dict) -> str:
         "Do not rely on it for an eligibility decision."
     )
 
+def build_publication_transparency(
+    decision,
+    sources: list[SchemeSource],
+) -> dict:
+    """Build a citizen-safe publication transparency summary."""
 
+    status = decision.status
+
+    explanations = {
+        "approved": (
+            "This scheme has passed the current publication "
+            "verification checks. Confirm the latest conditions "
+            "with the department before applying."
+        ),
+        "pending": (
+            "This scheme is still being reviewed. Its benefits "
+            "and eligibility conditions are not confirmed."
+        ),
+        "blocked": (
+            "This scheme cannot currently be recommended because "
+            "conflicting or blocking evidence requires resolution."
+        ),
+    }
+
+    public_sources = [
+        {
+            "title": source.title,
+            "department": source.department,
+            "url": source.source_url,
+            "status": source.source_status,
+            "reviewed_on": (
+                source.reviewed_on.isoformat()
+                if source.reviewed_on else None
+            ),
+            "effective_from": (
+                source.effective_from.isoformat()
+                if source.effective_from else None
+            ),
+            "effective_to": (
+                source.effective_to.isoformat()
+                if source.effective_to else None
+            ),
+        }
+        for source in sources
+    ]
+
+    conflicts = [
+        {
+            "title": source.title,
+            "department": source.department,
+            "url": source.source_url,
+        }
+        for source in sources
+        if source.source_status == "conflicting"
+    ]
+
+    return {
+        "status": status,
+        "explanation": explanations[status],
+        "sources": public_sources,
+        "conflicts": conflicts,
+    }
 def eligibility_agent(state: SchemeState) -> SchemeState:
+    # sourcery skip: low-code-quality
     profile = state.get("profile", {})
     matches = []
 
@@ -162,6 +224,23 @@ def eligibility_agent(state: SchemeState) -> SchemeState:
                         if decision is not None
                         else ["Scheme or source evidence failed validation."]
                     ),
+                    "publication_transparency": (
+                        build_publication_transparency(
+                            decision,
+                            validated_sources,
+                        )
+                        if decision is not None
+                        else {
+                            "status": "pending",
+                            "explanation": (
+                                "Scheme or source evidence could not "
+                                "be validated. This scheme is not "
+                                "cleared for publication."
+                            ),
+                            "sources": [],
+                            "conflicts": [],
+                        }
+                    ),
                     "source": {
                         "name": scheme.get("source_name", ""),
                         "url": scheme.get("source_url", ""),
@@ -237,6 +316,14 @@ def eligibility_agent(state: SchemeState) -> SchemeState:
             "failed_criteria": failed,
             "unknown_criteria": unknown,
             "record_label": get_record_label(scheme),
+            "publication_transparency": (
+                build_publication_transparency(
+                    decision,
+                    validated_sources,
+                )
+                if source_type == "official"
+                else None
+            ),
             "source": {
                 "name": scheme.get(
                     "source_name", "Source not provided"

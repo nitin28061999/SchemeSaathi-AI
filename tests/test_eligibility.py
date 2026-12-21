@@ -125,3 +125,76 @@ def test_synthetic_demo_keeps_existing_assessment_behavior():
 
     assert result["assessment"] == "potentially_eligible"
     assert "publication_status" not in result
+def test_approved_scheme_includes_public_source_transparency():
+    result = run_eligibility(
+        make_official_scheme(approval_status="approved")
+    )
+
+    transparency = result["publication_transparency"]
+
+    assert transparency["status"] == "approved"
+    assert transparency["sources"][0]["title"] == (
+        "Illustrative Government Guideline"
+    )
+    assert transparency["sources"][0]["department"] == (
+        "Illustrative Department"
+    )
+    assert transparency["sources"][0]["status"] == "current"
+    assert transparency["conflicts"] == []
+
+    assert "approved_by" not in transparency
+    assert "approval_reference" not in transparency
+
+
+def test_pending_scheme_includes_transparency_explanation():
+    result = run_eligibility(
+        make_official_scheme(approval_status=None)
+    )
+
+    transparency = result["publication_transparency"]
+
+    assert transparency["status"] == "pending"
+    assert transparency["explanation"]
+    assert transparency["sources"][0]["title"] == (
+        "Illustrative Government Guideline"
+    )
+    assert result["checks"] == []
+
+
+def test_conflicting_scheme_exposes_conflict_without_approval_details():
+    scheme = make_official_scheme(approval_status="approved")
+
+    conflicting_source = scheme["source_evidence"][0].copy()
+    conflicting_source["source_id"] = "TEST-SOURCE-002"
+    conflicting_source["title"] = "Conflicting Government Notice"
+    conflicting_source["source_status"] = "conflicting"
+
+    scheme["source_evidence"].append(conflicting_source)
+
+    result = run_eligibility(scheme)
+    transparency = result["publication_transparency"]
+
+    assert transparency["status"] == "blocked"
+    assert len(transparency["conflicts"]) == 1
+    assert transparency["conflicts"][0]["title"] == (
+        "Conflicting Government Notice"
+    )
+    assert result["checks"] == []
+def test_pending_transparency_exposes_source_freshness_and_safe_fields():
+    result = run_eligibility(
+        make_official_scheme(approval_status=None)
+    )
+
+    transparency = result["publication_transparency"]
+    source = transparency["sources"][0]
+
+    assert source["url"] == (
+        "https://department.gov.in/guideline"
+    )
+    assert source["reviewed_on"] == date.today().isoformat()
+    assert source["effective_from"] is None
+    assert source["effective_to"] is None
+
+    assert "approved_by" not in transparency
+    assert "approval_reference" not in transparency
+    assert "reconciliation_evidence" not in transparency

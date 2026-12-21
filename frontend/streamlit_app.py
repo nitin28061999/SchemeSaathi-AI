@@ -177,60 +177,130 @@ if submitted:
                                                     f'{match["assessment"]}',
                                                     expanded=True
                                                 ):
-                            # Record provenance
-                            st.markdown("**Record provenance**")
-
-                            record_label = match.get(
-                                "record_label",
-                                "Record provenance not available."
-                            )
+                            # Citizen-facing publication transparency
                             source = match.get("source", {})
-                            source_type = source.get(
-                                "source_type", "unknown"
-                            )
-                            verification_status = source.get(
-                                "verification_status", "unverified"
-                            )
-
-                            if (
-                                source_type == "synthetic_demo"
-                                or source_type != "official"
-                                or verification_status != "verified"
-                            ):
-                                st.warning(record_label)
-                            else:
-                                st.info(record_label)
-                            st.write(
-                                "Source name:",
-                                source.get("name", "Not available")
-                            )
-                            st.write(
-                                "Source URL:",
-                                source.get("url") or "Not available"
-                            )
-                            st.write(
-                                "Last checked:",
-                                source.get("checked_on", "Not available")
-                            )
-                            st.write(
-                                "Verification status:",
-                                verification_status
-                            )
-                            st.write(
-                                "Verification method:",
-                                source.get(
-                                    "verification_method",
-                                    "not_verified"
+                            if source.get("source_type") == "synthetic_demo":
+                                st.info(
+                                    "DEMO RECORD — Not an official "
+                                    "government scheme. Publication "
+                                    "verification status does not apply."
                                 )
-                            )
+                            else:
+                                transparency = match.get("publication_transparency")
+                                if not isinstance(transparency, dict):
+                                    st.warning(
+                                        "PUBLICATION STATUS UNAVAILABLE — "
+                                        "Verification information could not be loaded. "
+                                        "This record is not cleared for recommendation."
+                                    )
+                                    transparency = None
 
-                            evidence = source.get(
-                                "verification_evidence"
-                            )
-                            st.write(
-                                "Verification evidence:",
-                                evidence or "No verification evidence recorded."
-                            )
+                                if transparency is not None:
+                                    publication_status = transparency.get("status")
+
+                                    if publication_status not in {
+                                        "approved", "pending", "blocked"
+                                    }:
+                                        st.warning(
+                                            "PUBLICATION STATUS UNAVAILABLE — "
+                                            "This record is not cleared for recommendation."
+                                        )
+                                        transparency = None
+                                    else:
+                                        explanation = transparency.get(
+                                            "explanation",
+                                            "Publication transparency is not "
+                                            "available for this record.",
+                                        )
+
+                                        if publication_status == "approved":
+                                            st.success(
+                                                f"Publication status: "
+                                                f"{publication_status.title()}"
+                                            )
+                                        elif publication_status == "blocked":
+                                            st.error(
+                                                f"Publication status: "
+                                                f"{publication_status.title()}"
+                                            )
+                                        else:
+                                            st.warning(
+                                                f"Publication status: "
+                                                f"{publication_status.title()}"
+                                            )
+
+                                        st.write(explanation)
+                                        public_sources = transparency.get(
+                                            "sources", []
+                                        )
+                                        if public_sources:
+                                            st.markdown("**Evidence sources**")
+                                            for item in public_sources:
+                                                with st.container(border=True):
+                                                    st.markdown(
+                                                        f'**{item["title"]}**'
+                                                    )
+                                                    st.write(
+                                                        "Department:",
+                                                        item.get(
+                                                            "department",
+                                                            "Not available"
+                                                        )
+                                                    )
+                                                    st.write(
+                                                        "Evidence status:",
+                                                        item.get(
+                                                            "status",
+                                                            "Not available"
+                                                        ).replace(
+                                                            "_", " "
+                                                        ).title()
+                                                    )
+                                                    st.write(
+                                                        "Last reviewed:",
+                                                        item.get("reviewed_on")
+                                                        or "Not available"
+                                                    )
+                                                    st.write(
+                                                        "Effective from:",
+                                                        item.get("effective_from")
+                                                        or "Not specified"
+                                                    )
+                                                    st.write(
+                                                        "Effective until:",
+                                                        item.get("effective_to")
+                                                        or "Not specified"
+                                                    )
+                                                    source_url = item.get("url")
+                                                    if source_url:
+                                                        st.markdown(
+                                                            f"[Open original source]"
+                                                            f"({source_url})"
+                                                        )
+                                        else:
+                                            st.info(
+                                                "No source evidence is available "
+                                                "for display."
+                                            )
+
+                                        conflicts = transparency.get(
+                                            "conflicts", []
+                                        )
+                                        if conflicts:
+                                            st.error(
+                                                "Unresolved conflicting evidence "
+                                                "has been identified."
+                                            )
+                                            for conflict in conflicts:
+                                                st.write(
+                                                    f'- {conflict["title"]} '
+                                                    f'— {conflict["department"]}'
+                                                )
+                                                if conflict.get("url"):
+                                                    st.markdown(
+                                                        f"[Review conflicting source]"
+                                                        f"({conflict['url']})"
+                                                    )
 
                             # Eligibility assessment
                             st.divider()

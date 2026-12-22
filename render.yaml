@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: schemesaathi-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: bash scripts/start_render.sh
+    healthCheckPath: /_stcore/health
+
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+
+      - key: ENVIRONMENT
+        value: demo
+
+      - key: API_BASE_URL
+        value: http://127.0.0.1:8000
+
+      - key: CASE_DB_PATH
+        value: /tmp/schemesaathi_cases.db
+
+      - key: CASE_ENCRYPTION_KEY
+        sync: false
+
+      - key: SCHEME_DATA_PATH
+        value: app/data/demo_schemes.json
+
+      - key: OFFICIAL_SCHEME_DATA_PATH
+        value: app/data/official_schemes.json
+
+      - key: SCHEME_SOURCE_DATA_PATH
+        value: app/data/scheme_sources.json
